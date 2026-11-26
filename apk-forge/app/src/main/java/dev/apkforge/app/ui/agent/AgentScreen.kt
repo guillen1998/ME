@@ -90,6 +90,7 @@ import dev.apkforge.engine.ForgeAgent
 import dev.apkforge.engine.JavaDecompiler
 import dev.apkforge.engine.OpenAiCompatAgent
 import java.io.File
+import kotlinx.coroutines.launch
 
 /**
  * Chat con el agente de IA. La conversación vive en AgentStore: si sales de la pantalla (o de la
@@ -184,6 +185,12 @@ private fun AgentChat(target: File, onBack: () -> Unit, onOpenSettings: () -> Un
     var exportAsked by remember { mutableStateOf(false) }
     var showModelPicker by remember { mutableStateOf(false) }
     var soloLabel by remember { mutableStateOf(prefs.soloModelLabel) }
+    var confirmClearMem by remember { mutableStateOf(false) }
+    var confirmRestore by remember { mutableStateOf(false) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
+    var deleteProjectTarget by remember { mutableStateOf<File?>(null) }
+    var projectsGen by remember { mutableIntStateOf(0) }   // fuerza refrescar el panel al borrar
+    val ctxToast = androidx.compose.ui.platform.LocalContext.current
     val editToolNames = remember { setOf("write_file", "replace_lines", "insert_lines", "replace_in_file", "replace_all", "list_to_grid", "hex_patch", "delete_file", "move_file", "import_file", "rename_symbol", "decrypt_recipe") }
     val listState = rememberLazyListState()
     val ready = prefs.aiReady()
@@ -233,6 +240,43 @@ private fun AgentChat(target: File, onBack: () -> Unit, onOpenSettings: () -> Un
         onDismiss = { showModelPicker = false },
         onPick = { label -> prefs.soloModelLabel = label; soloLabel = label; showModelPicker = false })
 
+    fun toast(m: String) = android.widget.Toast.makeText(ctxToast, m, android.widget.Toast.LENGTH_LONG).show()
+    if (confirmClearMem) ConfirmDialog("Limpiar memoria del proyecto",
+        "Borra las notas que las IAs guardaron sobre este proyecto (puntos clave). No toca tus archivos ni los cambios. Útil si la memoria quedó con ideas viejas (p. ej. de un cierre que ya no aplica).",
+        "Limpiar", onDismiss = { confirmClearMem = false }) {
+        confirmClearMem = false
+        runCatching { File(target, ".apkforge/memory.md").delete() }
+        toast("Memoria del proyecto limpiada.")
+    }
+    if (confirmRestore) ConfirmDialog("Restaurar proyecto a original",
+        "Devuelve TODOS los archivos del proyecto a como estaban recién decompilado (deshace todos los cambios, tuyos y de la IA). Tienes copias de seguridad. Luego empieza una conversación nueva.",
+        "Restaurar", danger = true, onDismiss = { confirmRestore = false }) {
+        confirmRestore = false
+        dev.apkforge.app.core.AppScope.scope.launch {
+            val r = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.apkforge.engine.ProjectHistory.restoreOriginal(target) } }
+            val msg = r.fold({ if (it != null) "Proyecto restaurado a original. Empieza una conversación nueva." else "No había copia original que restaurar." }, { "No se pudo restaurar: ${it.message}" })
+            android.os.Handler(android.os.Looper.getMainLooper()).post { toast(msg) }
+        }
+    }
+    if (confirmDeleteAll) ConfirmDialog("Borrar TODOS los proyectos",
+        "Elimina del móvil todas las decompilaciones de ApkTools/Proyectos. No se puede deshacer. (No borra los APK originales de tu galería ni los exportados.)",
+        "Borrar todo", danger = true, onDismiss = { confirmDeleteAll = false }) {
+        confirmDeleteAll = false
+        runCatching { dev.apkforge.app.core.Workspace.projects.listFiles()?.forEach { it.deleteRecursively() } }
+        toast("Todos los proyectos borrados.")
+        onBack()
+    }
+    deleteProjectTarget?.let { dir ->
+        ConfirmDialog("Borrar proyecto", "Elimina “${dir.name}” del móvil. No se puede deshacer.", "Borrar", danger = true,
+            onDismiss = { deleteProjectTarget = null }) {
+            val wasCurrent = dir.absolutePath == target.absolutePath
+            deleteProjectTarget = null
+            runCatching { dir.deleteRecursively() }
+            toast("Proyecto borrado.")
+            if (wasCurrent) onBack() else projectsGen++
+        }
+    }
+
     fun send() {
         val text = input.trim().ifEmpty {
             if (pendingImages.isNotEmpty()) "Analiza esta imagen." else if (pendingFiles.isNotEmpty()) "Analiza este archivo y dime qué es y qué contiene." else defaultPrompt(preset) }
@@ -275,6 +319,8 @@ private fun AgentChat(target: File, onBack: () -> Unit, onOpenSettings: () -> Un
                                 androidx.compose.material3.DropdownMenuItem(text = { Text("Abrir archivos del proyecto") }, onClick = { showPresets = false; onOpenDir(target) })
                                 androidx.compose.material3.DropdownMenuItem(text = { Text("Copias de seguridad") }, onClick = { showPresets = false; onBackups(target) })
                                 androidx.compose.material3.DropdownMenuItem(text = { Text("Exportar APK") }, onClick = { showPresets = false; showExport = true })
+                                androidx.compose.material3.DropdownMenuItem(text = { Text("Restaurar proyecto a original") }, onClick = { showPresets = false; confirmRestore = true })
+                                androidx.compose.material3.DropdownMenuItem(text = { Text("Limpiar memoria del proyecto") }, onClick = { showPresets = false; confirmClearMem = true })
                                 androidx.compose.material3.HorizontalDivider()
                             }
                             Text("Modo del agente", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -297,7 +343,8 @@ private fun AgentChat(target: File, onBack: () -> Unit, onOpenSettings: () -> Un
         Row(Modifier.padding(pad).fillMaxSize().imePadding()) {
         if (showSide) {
             ProjectsSidePanel(current = target, onSwitch = onSwitch, onExport = { exportDir = it },
-                onOpen = onOpenDir, onBackups = onBackups)
+                onOpen = onOpenDir, onBackups = onBackups, onDelete = { deleteProjectTarget = it },
+                onDeleteAll = { confirmDeleteAll = true }, refreshKey = projectsGen)
             androidx.compose.material3.VerticalDivider()
         }
         Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -425,9 +472,10 @@ private fun AgentChat(target: File, onBack: () -> Unit, onOpenSettings: () -> Un
  */
 @Composable
 private fun ProjectsSidePanel(current: File, onSwitch: (File) -> Unit, onExport: (File) -> Unit,
-                             onOpen: (File) -> Unit, onBackups: (File) -> Unit) {
+                             onOpen: (File) -> Unit, onBackups: (File) -> Unit,
+                             onDelete: (File) -> Unit, onDeleteAll: () -> Unit, refreshKey: Int) {
     val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
-    val projects by androidx.compose.runtime.produceState<List<dev.apkforge.engine.ProjectInfo>>(emptyList(), current) {
+    val projects by androidx.compose.runtime.produceState<List<dev.apkforge.engine.ProjectInfo>>(emptyList(), current, refreshKey) {
         value = kotlinx.coroutines.withContext(dev.apkforge.app.core.Workers.dispatcher) {
             runCatching { dev.apkforge.engine.ApkProject.listProjects(dev.apkforge.app.core.Workspace.projects) }.getOrDefault(emptyList())
         }
@@ -441,7 +489,7 @@ private fun ProjectsSidePanel(current: File, onSwitch: (File) -> Unit, onExport:
         item {
             Text("Editando", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
             SideProject(current.name, isCurrent = true, working = active[current.absolutePath] == true,
-                exportable = isProj, onClick = {}, onExport = { onExport(current) })
+                exportable = isProj, onClick = {}, onExport = { onExport(current) }, onDelete = { onDelete(current) })
             // Acciones del proyecto que edita la IA: abrir sus archivos, ver copias, exportar.
             if (isProj) Row(Modifier.padding(start = 14.dp, end = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 androidx.compose.material3.TextButton(onClick = { onOpen(current) },
@@ -454,16 +502,22 @@ private fun ProjectsSidePanel(current: File, onSwitch: (File) -> Unit, onExport:
         }
         items(projects.filter { it.dir.absolutePath != current.absolutePath }, key = { it.dir.absolutePath }) { p ->
             SideProject(p.dir.name, isCurrent = false, working = active[p.dir.absolutePath] == true, exportable = true,
-                onClick = { onSwitch(p.dir) }, onExport = { onExport(p.dir) })
+                onClick = { onSwitch(p.dir) }, onExport = { onExport(p.dir) }, onDelete = { onDelete(p.dir) })
         }
         if (projects.size <= 1) item {
             Text("Decompila otros APK y aparecerán aquí.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(10.dp))
+        }
+        if (projects.size > 1) item {
+            androidx.compose.material3.TextButton(onClick = onDeleteAll, modifier = Modifier.padding(start = 6.dp, top = 4.dp)) {
+                Icon(Icons.Default.DeleteSweep, null, Modifier.size(16.dp), tint = Danger); Spacer(Modifier.size(4.dp))
+                Text("Borrar todos", fontSize = 11.sp, color = Danger)
+            }
         }
     }
 }
 
 @Composable
-private fun SideProject(name: String, isCurrent: Boolean, working: Boolean, exportable: Boolean, onClick: () -> Unit, onExport: () -> Unit) {
+private fun SideProject(name: String, isCurrent: Boolean, working: Boolean, exportable: Boolean, onClick: () -> Unit, onExport: () -> Unit, onDelete: () -> Unit) {
     Column(
         Modifier.fillMaxWidth()
             .background(if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent)
@@ -472,7 +526,8 @@ private fun SideProject(name: String, isCurrent: Boolean, working: Boolean, expo
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.FolderSpecial, null, tint = Accent, modifier = Modifier.size(18.dp))
             Spacer(Modifier.size(6.dp))
-            Text(name, fontSize = 12.sp, fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(name, fontSize = 12.sp, fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) { Icon(Icons.Default.DeleteSweep, "Borrar proyecto", Modifier.size(16.dp), tint = Danger) }
         }
         if (working) Text("IA trabajando…", fontSize = 10.sp, color = AccentWarm, modifier = Modifier.padding(start = 24.dp))
         if (exportable) androidx.compose.material3.TextButton(onClick = onExport, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
@@ -480,6 +535,20 @@ private fun SideProject(name: String, isCurrent: Boolean, working: Boolean, expo
             Icon(Icons.Default.Save, null, Modifier.size(14.dp), tint = Ok); Spacer(Modifier.size(4.dp)); Text("Exportar APK", fontSize = 11.sp, color = Ok)
         }
     }
+}
+
+/** Diálogo de confirmación reutilizable (acción peligrosa = botón en rojo). */
+@Composable
+private fun ConfirmDialog(title: String, message: String, confirm: String, danger: Boolean = false, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(message, fontSize = 13.sp) },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onConfirm) { Text(confirm, color = if (danger) Danger else Accent, fontWeight = FontWeight.SemiBold) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
 
 private fun defaultPrompt(p: AgentPreset) = when (p) {
@@ -566,6 +635,11 @@ private fun MessageBubble(m: AgentMsg) {
 
 /** Tareas guiadas: la app prepara la instrucción; tú completas el detalle. */
 private val quickTasks = listOf(
+    "¿Cómo funciona la app?" to "Explícame cómo funciona esta app por dentro: su arquitectura, las pantallas principales, qué clases las manejan y el flujo general. Usa project_map, find_classes y java_class.",
+    "¿Dónde está…?" to "¿En qué parte del código/recursos está y cómo funciona: ",
+    "¿Cómo se conecta?" to "Averigua cómo se conecta la app a internet: servidores, URLs/endpoints, API keys o tokens, y qué clase hace cada petición. Usa scan_findings, search_text y class_xref, y haz un mapa claro.",
+    "¿Qué URLs tiene?" to "Lista TODAS las URLs, dominios, IPs y endpoints que usa la app (incluye los de dentro de dex y .so). Usa scan_findings y search_text. Dime cuál es el servidor principal y qué clase la usa.",
+    "Extraer algo" to "Extrae y muéstrame (descifrando si hace falta) lo siguiente del APK: ",
     "Cambiar nombre de la app" to "Cambia el nombre visible de la app a \"\"",
     "Cambiar icono" to "Cambia el icono de la app por la imagen que adjunto (impórtala y úsala en todos los mipmap).",
     "Traducir al español" to "Traduce al español todos los textos visibles de la app que estén en otro idioma (strings.xml base).",
