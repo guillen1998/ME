@@ -215,6 +215,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 Text("Compilados (APKs exportados y firmados): ${Workspace.root.absolutePath}/Compilados", fontSize = 13.sp)
                 Text("Extraídos: ${Workspace.root.absolutePath}/Extraidos", fontSize = 13.sp)
                 Text("Java exportado: ${Workspace.root.absolutePath}/Java", fontSize = 13.sp)
+                FolderCleanup()
             }
 
             SectionCard("Acerca de") {
@@ -229,6 +230,42 @@ fun SettingsScreen(onBack: () -> Unit) {
     }
 }
 
+
+/** Botones para liberar memoria interna: borrar compilados, extraídos o TODO (confirmando, en 2º plano). */
+@Composable
+private fun FolderCleanup() {
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var confirm by remember { mutableStateOf<Pair<String, List<java.io.File>>?>(null) }
+    Spacer(Modifier.height(10.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.material3.OutlinedButton(onClick = { confirm = "los compilados" to listOf(Workspace.builds) }) { Text("Borrar compilados", fontSize = 12.sp) }
+        androidx.compose.material3.OutlinedButton(onClick = { confirm = "los extraídos" to listOf(Workspace.extracted) }) { Text("Borrar extraídos", fontSize = 12.sp) }
+    }
+    Spacer(Modifier.height(6.dp))
+    Button(onClick = { confirm = "TODO (proyectos, compilados, extraídos y Java)" to listOf(Workspace.projects, Workspace.builds, Workspace.extracted, Workspace.java) },
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = dev.apkforge.app.ui.Danger)) {
+        Text("Borrar TODO (liberar memoria)", fontSize = 12.sp)
+    }
+    confirm?.let { (title, dirs) ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Borrar $title") },
+            text = { Text("Se borrarán todos los archivos de: ${dirs.joinToString { it.name }}.\nLibera memoria interna. No se puede deshacer. (No toca los APK originales de tu galería.)", fontSize = 13.sp) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    val d = dirs; confirm = null
+                    android.widget.Toast.makeText(ctx, "Borrando…", android.widget.Toast.LENGTH_SHORT).show()
+                    scope.launch {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { d.forEach { dir -> runCatching { dir.listFiles()?.forEach { it.deleteRecursively() } } } }
+                        android.widget.Toast.makeText(ctx, "Listo. Memoria liberada.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Borrar", color = dev.apkforge.app.ui.Danger, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirm = null }) { Text("Cancelar") } },
+        )
+    }
+}
 
 /** Lista de modelos de la IA integrada: activar/desactivar cada uno y añadir los tuyos. */
 @Composable
