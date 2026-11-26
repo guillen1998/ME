@@ -274,6 +274,7 @@ fun FileBrowserScreen(
                             )
                             DropdownMenuItem(text = { Text("Ordenar por…") }, onClick = { menuOpen = false; showSort = true })
                             DropdownMenuItem(text = { Text("Actualizar") }, onClick = { menuOpen = false; refresh++ })
+                            DropdownMenuItem(text = { Text("Borrar todo aquí", color = MaterialTheme.colorScheme.error) }, onClick = { menuOpen = false; dialog = "deleteAll" })
                             HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("Ajustes") }, leadingIcon = { Icon(Icons.Default.Settings, null) },
@@ -543,6 +544,22 @@ fun FileBrowserScreen(
                 dismissButton = { TextButton(onClick = { dialog = null; selected = null }) { Text("Cancelar") } },
             )
         }
+        "deleteAll" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text("¿Borrar todo aquí?") },
+            text = { Text("Se eliminarán TODOS los archivos de “${dir.name}” (${entries?.size ?: 0} elemento(s)) para liberar memoria. No se puede deshacer.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    dialog = null
+                    Toast.makeText(ctx, "Borrando…", Toast.LENGTH_SHORT).show()
+                    scope.launch {
+                        withContext(Workers.dispatcher) { dir.listFiles()?.forEach { runCatching { it.deleteRecursively() } } }
+                        Toast.makeText(ctx, "Carpeta vaciada. Memoria liberada.", Toast.LENGTH_LONG).show(); refresh++
+                    }
+                }) { Text("Borrar todo", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { dialog = null }) { Text("Cancelar") } },
+        )
     }
 }
 
