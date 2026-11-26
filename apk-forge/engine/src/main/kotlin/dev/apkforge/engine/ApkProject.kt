@@ -55,42 +55,49 @@ object ApkProject {
         }
         outDir.ensureDir()
 
-        listener.onProgress("Leyendo ${apk.name}…")
-        listener.onPercent(1)
-        val module = ApkModule.loadApkFile(logger(listener), apk)
-        listener.onPercent(4)
-        try {
-            val manifest = module.androidManifest
-            val minSdk = manifest?.minSdkVersion ?: 21
-
-            val decoder: ApkModuleDecoder = if (options.decodeResources) {
-                ApkModuleXmlDecoder(module)
-            } else {
-                ApkModuleRawDecoder(module)
+        // Un intento de decompilación. [decodeRes] = decodificar recursos/manifest a XML (puede fallar
+        // en APKs con resources.arsc manipulado/protegido); en ese caso se reintenta en RAW.
+        fun attempt(decodeRes: Boolean): ProjectInfo {
+            outDir.listFiles()?.forEach { it.deleteRecursively() }   // limpia un intento anterior fallido
+            outDir.ensureDir()
+            listener.onProgress("Leyendo ${apk.name}…")
+            listener.onPercent(1)
+            val module = ApkModule.loadApkFile(logger(listener), apk)
+            listener.onPercent(4)
+            try {
+                val manifest = runCatching { module.androidManifest }.getOrNull()
+                val minSdk = runCatching { manifest?.minSdkVersion }.getOrNull() ?: 21
+                val decoder: ApkModuleDecoder = if (decodeRes) ApkModuleXmlDecoder(module) else ApkModuleRawDecoder(module)
+                decoder.setApkLogger(logger(listener))
+                // El mapa de IDs es solo para comentar el smali; si falla (arsc raro), seguimos sin él.
+                val dexDecoder = if (options.decodeDex) BaksmaliDexDecoder(runCatching { resourceIdMap(module) }.getOrDefault(emptyMap()), listener) else null
+                dexDecoder?.let { decoder.setDexDecoder(it) }
+                listener.onProgress(if (decodeRes) "Decodificando recursos y manifest a XML…" else "Extrayendo archivos (recursos sin decodificar)…")
+                decoder.decode(outDir)
+                listener.onPercent(if (dexDecoder?.hasJobs() == true) 22 else 97)
+                dexDecoder?.runAll(PercentRange(listener, 22, 98))
+                val info = ProjectInfo(
+                    dir = outDir, sourceApk = apk.absolutePath, packageName = runCatching { manifest?.packageName }.getOrNull(),
+                    minSdk = minSdk, resourcesDecoded = decodeRes, dexDecoded = options.decodeDex,
+                )
+                writeInfo(info)
+                listener.onPercent(100)
+                listener.onProgress("✔ Decompilado en ${outDir.absolutePath}" + if (!decodeRes && options.decodeResources) " (recursos en binario: este APK tiene los recursos protegidos)" else "")
+                return info
+            } finally {
+                runCatching { module.close() }
             }
-            decoder.setApkLogger(logger(listener))
-            val dexDecoder = if (options.decodeDex) BaksmaliDexDecoder(resourceIdMap(module), listener) else null
-            dexDecoder?.let { decoder.setDexDecoder(it) }
-            listener.onProgress(if (options.decodeResources) "Decodificando recursos y manifest a XML…" else "Extrayendo archivos…")
-            decoder.decode(outDir)
-            // Recursos listos: el resto del avance es el dex (lo más pesado).
-            listener.onPercent(if (dexDecoder?.hasJobs() == true) 22 else 97)
-            dexDecoder?.runAll(PercentRange(listener, 22, 98))
+        }
 
-            val info = ProjectInfo(
-                dir = outDir,
-                sourceApk = apk.absolutePath,
-                packageName = manifest?.packageName,
-                minSdk = minSdk,
-                resourcesDecoded = options.decodeResources,
-                dexDecoded = options.decodeDex,
-            )
-            writeInfo(info)
-            listener.onPercent(100)
-            listener.onProgress("✔ Decompilado en ${outDir.absolutePath}")
-            return info
-        } finally {
-            runCatching { module.close() }
+        return try {
+            attempt(options.decodeResources)
+        } catch (e: Throwable) {
+            // Si falló decodificando recursos a XML, reintenta en RAW para que el proyecto se cree igual
+            // (smali/código sí se decompilan; los recursos quedan en binario y aún se pueden editar en hex).
+            if (options.decodeResources) {
+                listener.onProgress("⚠ No se pudieron decodificar los recursos a XML (${e.message}). Reintento en modo RAW…")
+                attempt(false)
+            } else throw e
         }
     }
 
