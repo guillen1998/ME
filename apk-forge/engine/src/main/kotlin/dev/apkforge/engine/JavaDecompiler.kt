@@ -24,6 +24,10 @@ data class JavaDecompilerOptions(
     /** Oculta el bloque @Metadata(d1 = {...}) de Kotlin, que es ruido ilegible. */
     val hideKotlinMetadata: Boolean = true,
     val threads: Int = Runtime.getRuntime().availableProcessors().coerceIn(1, 4),
+    /** Para exportar a Android Studio: NO decompila las librerías conocidas (AndroidX, Google, Kotlin,
+     *  OkHttp, Glide…) y se añaden como dependencias de Gradle. Así el proyecto pesa como uno normal y
+     *  usa mucha menos memoria (evita que el sistema cierre la app en apps grandes). */
+    val excludeLibraries: Boolean = false,
     /** Nombres reales deducidos por el desofuscador (app + IA) que se aplican al Java. */
     val renames: List<jadx.api.data.ICodeRename> = emptyList(),
     /** Comentarios en el Java (p. ej. textos descifrados por la app). */
@@ -141,6 +145,17 @@ class JavaDecompiler private constructor(
         else code.lineSequence().filterNot { it.trimStart().startsWith("@Metadata(") }.joinToString("\n")
 
     companion object {
+        /** Paquetes de librerías que NO se decompilan al exportar a Android Studio (van como dependencias Gradle). */
+        private val LIBRARY_PREFIXES = listOf(
+            "androidx.", "android.support.", "android.arch.", "com.google.android.material.",
+            "com.google.android.gms.", "com.google.android.play.", "com.google.firebase.", "com.google.gson.",
+            "com.google.common.", "com.google.protobuf.", "com.google.errorprone.", "com.google.j2objc.",
+            "kotlin.", "kotlinx.", "okhttp3.", "okio.", "retrofit2.", "com.squareup.", "com.bumptech.glide.",
+            "io.reactivex.", "rx.", "dagger.", "javax.", "org.apache.", "org.intellij.", "org.jetbrains.annotations.",
+            "com.airbnb.lottie.", "com.facebook.shimmer.", "io.grpc.", "org.checkerframework.", "org.koin.",
+            "com.google.dagger.", "com.jakewharton.", "androidx.compose.", "com.google.accompanist.", "coil.", "coil3.",
+        )
+
         /** Abre un .apk, .dex, .jar o .zip con dex dentro. */
         fun open(
             file: File,
@@ -183,6 +198,11 @@ class JavaDecompiler private constructor(
                     else JadxArgs.UseKotlinMethodsForVarNames.DISABLE
                 )
                 threadsCount = options.threads
+                // Exportar a Android Studio: saltar las librerías (se añaden como dependencias de Gradle).
+                if (options.excludeLibraries) setClassFilter(java.util.function.Predicate { cls ->
+                    val n = cls.replace('/', '.')
+                    LIBRARY_PREFIXES.none { n.startsWith(it) }
+                })
                 setSkipFilesSave(false)
                 // Parser XML compatible con Android (el de jadx revienta en el móvil).
                 security = AndroidJadxSecurity()

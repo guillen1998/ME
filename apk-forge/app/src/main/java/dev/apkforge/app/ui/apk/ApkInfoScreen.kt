@@ -89,6 +89,7 @@ fun ApkInfoScreen(apk: File, onBack: () -> Unit, onOpenDir: (File) -> Unit, onOp
     val ctx = LocalContext.current
     val prefs = ApkForgeApp.prefs
     var showDecompile by remember { mutableStateOf(false) }
+    var showStudioExport by remember { mutableStateOf(false) }
 
     val loaded by produceState<Loaded?>(null, apk) {
         value = withContext(Workers.dispatcher) {
@@ -159,12 +160,7 @@ fun ApkInfoScreen(apk: File, onBack: () -> Unit, onOpenDir: (File) -> Unit, onOp
                     }
                 }
                 ActionTile(Icons.Default.InstallMobile, "Instalar", m) { Installer.install(ctx, apk) }
-                ActionTile(Icons.Default.Science, "Exportar a Android Studio (PC)", m, tint = Ok) {
-                    val out = Workspace.unique(Workspace.projects, Workspace.safeName((info?.packageName ?: apk.nameWithoutExtension) + "_studio"))
-                    TaskRunner.run("Exportando a Android Studio (para PC)", ResultKind.DIRECTORY) { log ->
-                        dev.apkforge.engine.ApkProject.exportStudioProject(apk, out, prefs.javaOptions(), log)
-                    }
-                }
+                ActionTile(Icons.Default.Science, "Exportar a Android Studio (PC)", m, tint = Ok) { showStudioExport = true }
                 ActionTile(Icons.Default.TravelExplore, "Analizar", m) { onScan(apk) }
                 ActionTile(Icons.Default.AutoAwesome, "Agente IA", m, tint = AccentWarm) { onAgent(apk) }
             }
@@ -247,6 +243,22 @@ fun ApkInfoScreen(apk: File, onBack: () -> Unit, onOpenDir: (File) -> Unit, onOp
                     out
                 }
             },
+        )
+    }
+    if (showStudioExport) {
+        fun doExport(lightweight: Boolean) {
+            showStudioExport = false
+            val out = Workspace.unique(Workspace.projects, Workspace.safeName((loaded?.info?.packageName ?: apk.nameWithoutExtension) + "_studio"))
+            TaskRunner.run("Exportando a Android Studio" + (if (lightweight) " (ligero)" else " (completo)"), ResultKind.DIRECTORY) { log ->
+                dev.apkforge.engine.ApkProject.exportStudioProject(apk, out, prefs.javaOptions(), lightweight, log)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showStudioExport = false },
+            title = { Text("Exportar a Android Studio") },
+            text = { Text("¿Cómo quieres el proyecto?\n\n• COMPLETO: todo el código decompilado (incluidas las librerías). No falta nada, pero pesa mucho más y en apps grandes puede agotar la memoria del móvil.\n\n• LIGERO: tu código + las librerías como dependencias de Gradle, igual que un proyecto de Android real. Pesa como uno normal y es editable; las librerías las descarga Android Studio al abrirlo.", fontSize = 13.sp) },
+            confirmButton = { TextButton(onClick = { doExport(false) }) { Text("Completo") } },
+            dismissButton = { TextButton(onClick = { doExport(true) }) { Text("Ligero (recomendado)") } },
         )
     }
 }

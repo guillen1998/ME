@@ -206,6 +206,7 @@ object ApkProject {
         apk: File,
         outDir: File,
         javaOptions: JavaDecompilerOptions = JavaDecompilerOptions(),
+        lightweight: Boolean = false,
         listener: ProgressListener = ProgressListener.NONE,
     ): File {
         // 1) Proyecto EDITABLE normal (smali + recursos): se puede editar y exportar como APK en el móvil.
@@ -234,9 +235,11 @@ object ApkProject {
             File(resDst, "values/public.xml").delete()
         }
 
-        // 3) Código Java con jadx.
-        listener.onProgress("Decompilando código a Java…")
-        JavaDecompiler.open(apk, javaOptions, listener).use { it.exportSourcesTo(File(mainDir, "java"), File(studioDir, ".res-ignore"), listener) }
+        // 3) Código Java con jadx. COMPLETO = todo el código (pesa más). LIGERO = sin las librerías
+        //    (AndroidX, Google, Kotlin…), que van como dependencias de Gradle como un proyecto normal
+        //    (pesa mucho menos y usa menos RAM).
+        listener.onProgress(if (lightweight) "Decompilando tu código a Java (librerías como dependencias)…" else "Decompilando TODO el código a Java (proyecto completo)…")
+        JavaDecompiler.open(apk, javaOptions.copy(excludeLibraries = lightweight), listener).use { it.exportSourcesTo(File(mainDir, "java"), File(studioDir, ".res-ignore"), listener) }
         File(studioDir, ".res-ignore").deleteRecursively()
 
         // 3) Scripts de Gradle.
@@ -299,8 +302,21 @@ object ApkProject {
                 }
             }
             dependencies {
-                // Añade aquí las librerías que la app usaba (AndroidX, Material, etc.).
-                // jadx no puede saber las versiones exactas; revisa los imports sin resolver.
+                // Librerías comunes (NO se decompilaron: van como dependencias, como un proyecto normal).
+                // jadx no puede saber las versiones EXACTAS que usaba la app: ajústalas si algo no resuelve.
+                implementation("androidx.core:core-ktx:1.13.1")
+                implementation("androidx.appcompat:appcompat:1.7.0")
+                implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+                implementation("androidx.recyclerview:recyclerview:1.3.2")
+                implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
+                implementation("com.google.android.material:material:1.12.0")
+                implementation("com.squareup.okhttp3:okhttp:4.12.0")
+                implementation("com.squareup.retrofit2:retrofit:2.11.0")
+                implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+                implementation("com.google.code.gson:gson:2.11.0")
+                implementation("com.github.bumptech.glide:glide:4.16.0")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+                // Si la app usa Firebase, ExoPlayer/Media3, Play Services, etc., añádelos aquí.
             }
             """.trimIndent()
         )

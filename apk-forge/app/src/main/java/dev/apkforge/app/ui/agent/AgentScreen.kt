@@ -262,8 +262,12 @@ private fun AgentChat(target: File, onBack: () -> Unit, onOpenSettings: () -> Un
         "Elimina del móvil todas las decompilaciones de ApkTools/Proyectos. No se puede deshacer. (No borra los APK originales de tu galería ni los exportados.)",
         "Borrar todo", danger = true, onDismiss = { confirmDeleteAll = false }) {
         confirmDeleteAll = false
-        runCatching { dev.apkforge.app.core.Workspace.projects.listFiles()?.forEach { it.deleteRecursively() } }
-        toast("Todos los proyectos borrados.")
+        toast("Borrando todos los proyectos…")
+        // En segundo plano: borrar árboles enormes en el hilo principal cerraba la app.
+        dev.apkforge.app.core.AppScope.scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dev.apkforge.app.core.Workspace.projects.listFiles()?.forEach { it.deleteRecursively() } } }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { toast("Todos los proyectos borrados.") }
+        }
         onBack()
     }
     deleteProjectTarget?.let { dir ->
@@ -271,9 +275,13 @@ private fun AgentChat(target: File, onBack: () -> Unit, onOpenSettings: () -> Un
             onDismiss = { deleteProjectTarget = null }) {
             val wasCurrent = dir.absolutePath == target.absolutePath
             deleteProjectTarget = null
-            runCatching { dir.deleteRecursively() }
-            toast("Proyecto borrado.")
-            if (wasCurrent) onBack() else projectsGen++
+            toast("Borrando “${dir.name}”…")
+            // En segundo plano: borrar un proyecto grande en el hilo principal cerraba la app.
+            dev.apkforge.app.core.AppScope.scope.launch {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { dir.deleteRecursively() } }
+                android.os.Handler(android.os.Looper.getMainLooper()).post { toast("Proyecto borrado."); projectsGen++ }
+            }
+            if (wasCurrent) onBack()
         }
     }
 
