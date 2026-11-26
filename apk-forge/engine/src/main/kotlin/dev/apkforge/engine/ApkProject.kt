@@ -92,13 +92,44 @@ object ApkProject {
         return try {
             attempt(options.decodeResources)
         } catch (e: Throwable) {
-            // Si falló decodificando recursos a XML, reintenta en RAW para que el proyecto se cree igual
-            // (smali/código sí se decompilan; los recursos quedan en binario y aún se pueden editar en hex).
+            // Si falló decodificando TODA la tabla de recursos a XML (un .arsc protegido/corrupto rompe el
+            // decodificador entero), decompila en modo seguro y LUEGO recupera los recursos legibles uno a
+            // uno, saltando solo los corruptos. Así el código sale completo y la mayoría de layouts/XML también.
             if (options.decodeResources) {
-                listener.onProgress("⚠ No se pudieron decodificar los recursos a XML (${e.message}). Reintento en modo RAW…")
-                attempt(false)
+                listener.onProgress("⚠ La tabla de recursos está protegida (${e.message}). Decompilo el código y recupero los recursos legibles uno por uno…")
+                val info = attempt(false)
+                runCatching {
+                    val m = ApkModule.loadApkFile(logger(listener), apk)
+                    try { upgradeResXmls(m, outDir, listener) } finally { runCatching { m.close() } }
+                }
+                info
             } else throw e
         }
+    }
+
+    /**
+     * Recuperación TOLERANTE de recursos sobre un proyecto en modo RAW: decodifica cada XML binario de
+     * recursos a XML legible y sobrescribe su archivo; los que estén corruptos/protegidos se saltan y se
+     * quedan en binario. No falla nunca: lo que no se pueda, se deja como estaba.
+     */
+    private fun upgradeResXmls(module: ApkModule, outDir: File, listener: ProgressListener) {
+        val resFiles = runCatching { module.listResFiles() }.getOrDefault(emptyList())
+        if (resFiles.isEmpty()) return
+        var ok = 0; var skip = 0
+        for (rf in resFiles) {
+            if (!runCatching { rf.isBinaryXml }.getOrDefault(false)) continue
+            val done = runCatching {
+                val path = rf.filePath ?: return@runCatching false
+                val f = File(outDir, path)
+                if (!f.isFile) return@runCatching false
+                val xml = rf.readAsXmlDocument().serializeToXml()
+                if (xml.isNullOrBlank()) return@runCatching false
+                f.writeText(xml); true
+            }.getOrDefault(false)
+            if (done) ok++ else skip++
+        }
+        if (ok > 0 || skip > 0)
+            listener.onProgress("✔ Recursos recuperados: $ok legibles" + (if (skip > 0) " · $skip protegidos (quedan en binario)" else ""))
     }
 
     fun isProject(dir: File) = File(dir, PROPS).isFile
