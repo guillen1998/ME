@@ -240,56 +240,67 @@ object ApkProject {
      * Aviso honesto: ninguna herramienta garantiza compilar a la primera una app de release
      * (R, librerías sin fuente, ofuscación). Es un punto de partida real, no magia.
      */
+    private fun cleanManifest(text: String) = text
+        .replace(Regex("\\s+package=\"[^\"]*\""), "")                       // AGP 8: el package va en namespace del build.gradle
+        .replace(Regex("\\s+platformBuildVersion(?:Code|Name)=\"[^\"]*\""), "")
+        .replace(Regex("\\s+compileSdkVersion(?:Codename)?=\"[^\"]*\""), "")
+
+    /**
+     * Exporta un proyecto Android Studio LIMPIO e INDEPENDIENTE (nivel raíz, estructura app/src/main),
+     * como un proyecto normal — NO el proyecto smali al lado. Pensado para recuperar TU app cuando no
+     * tienes el código fuente (p. ej. hecha con un creador web). Incluye recursos a XML, AndroidManifest,
+     * assets (las páginas web: assets/www, index.html…), librerías nativas (.so) en jniLibs, y el código
+     * en Java. Por defecto LIGERO: las librerías (AndroidX, Google, Kotlin…) NO se decompilan, van como
+     * dependencias de Gradle igual que un proyecto de verdad → pesa como uno normal, no 200 MB.
+     */
     fun exportStudioProject(
         apk: File,
         outDir: File,
         javaOptions: JavaDecompilerOptions = JavaDecompilerOptions(),
-        lightweight: Boolean = false,
+        lightweight: Boolean = true,
         listener: ProgressListener = ProgressListener.NONE,
     ): File {
-        // 1) Proyecto EDITABLE normal (smali + recursos): se puede editar y exportar como APK en el móvil.
-        listener.onProgress("Creando proyecto editable…")
-        decompile(apk, outDir, DecompileOptions(), listener)
-
-        // 2) Dentro, la versión para Android Studio (PC): Gradle + recursos + Java.
-        val studioDir = File(outDir, "android-studio").apply { ensureDir() }
-        val mainDir = File(studioDir, "app/src/main").apply { ensureDir() }
-        File(outDir, "AndroidManifest.xml").takeIf { it.isFile }?.let { manifest ->
-            // AGP 8 no admite package= en el manifest: lo movemos a namespace del build.gradle.
-            val text = manifest.readText()
-            val pkg = Regex("package=\"([^\"]+)\"").find(text)?.groupValues?.get(1)
-            val cleaned = text
-                .replace(Regex("\\s+package=\"[^\"]*\""), "")
-                .replace(Regex("\\s+platformBuildVersion(?:Code|Name)=\"[^\"]*\""), "")
-                .replace(Regex("\\s+compileSdkVersion(?:Codename)?=\"[^\"]*\""), "")
-            File(mainDir, "AndroidManifest.xml").writeText(cleaned)
-            File(studioDir, ".pkg").writeText(pkg ?: "")
-        }
-        val resSrc = File(outDir, "resources").listFiles()?.sortedBy { it.name }
-            ?.firstNotNullOfOrNull { File(it, "res").takeIf { r -> r.isDirectory } }
-        if (resSrc != null) {
-            val resDst = File(mainDir, "res")
-            resSrc.copyRecursively(resDst, overwrite = true)
-            File(resDst, "values/public.xml").delete()
-        }
-
-        // 3) Código Java con jadx. COMPLETO = todo el código (pesa más). LIGERO = sin las librerías
-        //    (AndroidX, Google, Kotlin…), que van como dependencias de Gradle como un proyecto normal
-        //    (pesa mucho menos y usa menos RAM).
-        listener.onProgress(if (lightweight) "Decompilando tu código a Java (librerías como dependencias)…" else "Decompilando TODO el código a Java (proyecto completo)…")
-        JavaDecompiler.open(apk, javaOptions.copy(excludeLibraries = lightweight), listener).use { it.exportSourcesTo(File(mainDir, "java"), File(studioDir, ".res-ignore"), listener) }
-        File(studioDir, ".res-ignore").deleteRecursively()
-
-        // 3) Scripts de Gradle.
+        outDir.ensureDir()
+        val mainDir = File(outDir, "app/src/main").apply { ensureDir() }
         val info = runCatching { ApkInspector.inspect(apk, verifySignature = false) }.getOrNull()
-        val pkg = File(studioDir, ".pkg").takeIf { it.isFile }?.readText()?.ifBlank { null }
-            ?: info?.packageName ?: "com.decompiled.app"
-        File(studioDir, ".pkg").delete()
-        val min = info?.minSdk ?: 21
-        val target = info?.targetSdk ?: 34
-        writeGradleFiles(studioDir, pkg, min, target, info?.versionCode ?: 1, info?.versionName ?: "1.0")
+        var pkg = info?.packageName
 
-        listener.onProgress("✔ Proyecto en ${outDir.absolutePath}: editable y exportable aquí; para PC abre la carpeta android-studio")
+        // 1) Recursos + manifest + assets + librerías nativas: se extraen a un temporal (sin smali, rápido).
+        listener.onProgress("Extrayendo recursos, manifest y assets…")
+        val tmp = File(outDir, ".recover-tmp").apply { deleteRecursively(); ensureDir() }
+        runCatching { decompile(apk, tmp, DecompileOptions(decodeResources = true, decodeDex = false, overwrite = true), listener) }
+            .onFailure { listener.onProgress("⚠ Recursos: ${it.message}") }
+        // Manifest (a app/src/main)
+        tmp.walkTopDown().firstOrNull { it.isFile && it.name == "AndroidManifest.xml" }?.let { mf ->
+            val text = runCatching { mf.readText() }.getOrDefault("")
+            Regex("package=\"([^\"]+)\"").find(text)?.groupValues?.get(1)?.let { p -> if (pkg == null) pkg = p }
+            if (text.isNotBlank()) File(mainDir, "AndroidManifest.xml").writeText(cleanManifest(text))
+        }
+        // Recursos -> app/src/main/res
+        tmp.resolve("resources").listFiles()?.sortedBy { it.name }
+            ?.firstNotNullOfOrNull { File(it, "res").takeIf { r -> r.isDirectory } }?.let { resSrc ->
+                val resDst = File(mainDir, "res"); resSrc.copyRecursively(resDst, overwrite = true); File(resDst, "values/public.xml").delete()
+            }
+        // Assets (las páginas web de la app: assets/www, index.html…) -> app/src/main/assets
+        tmp.walkTopDown().firstOrNull { it.isDirectory && it.name == "assets" && (it.listFiles()?.isNotEmpty() == true) }
+            ?.let { it.copyRecursively(File(mainDir, "assets"), overwrite = true) }
+        // Librerías nativas (.so) -> app/src/main/jniLibs/<abi>/
+        tmp.walkTopDown().firstOrNull { it.isDirectory && it.name == "lib" && it.walkTopDown().any { f -> f.extension == "so" } }
+            ?.let { it.copyRecursively(File(mainDir, "jniLibs"), overwrite = true) }
+        tmp.deleteRecursively()
+
+        // 2) Código a Java con jadx (LIGERO por defecto: librerías como dependencias de Gradle).
+        listener.onProgress(if (lightweight) "Decompilando tu código a Java (librerías como dependencias)…" else "Decompilando TODO el código a Java…")
+        val jadxRes = File(outDir, ".jadx-res")
+        runCatching {
+            JavaDecompiler.open(apk, javaOptions.copy(excludeLibraries = lightweight), listener).use { it.exportSourcesTo(File(mainDir, "java"), jadxRes, listener) }
+        }.onFailure { listener.onProgress("⚠ Java: ${it.message}") }
+        jadxRes.deleteRecursively()
+
+        // 3) Scripts de Gradle en la RAÍZ: queda como un proyecto Android Studio normal, listo para abrir.
+        writeGradleFiles(outDir, pkg ?: "com.decompiled.app", info?.minSdk ?: 21, info?.targetSdk ?: 34,
+            info?.versionCode ?: 1, info?.versionName ?: "1.0")
+        listener.onProgress("✔ Proyecto Android Studio LIMPIO en ${outDir.absolutePath}: ábrelo directo en Android Studio.")
         return outDir
     }
 

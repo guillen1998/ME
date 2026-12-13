@@ -255,8 +255,8 @@ fun ApkInfoScreen(apk: File, onBack: () -> Unit, onOpenDir: (File) -> Unit, onOp
         }
         AlertDialog(
             onDismissRequest = { showStudioExport = false },
-            title = { Text("Exportar a Android Studio") },
-            text = { Text("¿Cómo quieres el proyecto?\n\n• COMPLETO: todo el código decompilado (incluidas las librerías). No falta nada, pero pesa mucho más y en apps grandes puede agotar la memoria del móvil.\n\n• LIGERO: tu código + las librerías como dependencias de Gradle, igual que un proyecto de Android real. Pesa como uno normal y es editable; las librerías las descarga Android Studio al abrirlo.", fontSize = 13.sp) },
+            title = { Text("Exportar a Android Studio (PC)") },
+            text = { Text("Crea un proyecto Android Studio LIMPIO e independiente (app/src/main, Gradle, assets, jniLibs), para LEER y recuperar tu app en el PC.\n\n• LIGERO: tu código + librerías como dependencias de Gradle (como un proyecto normal, pesa poco).\n• COMPLETO: también el código de las librerías (pesa mucho más).\n\nOjo: el Java decompilado sirve para LEER/editar, pero puede dar errores al recompilar (es así en todos los decompiladores). Para EDITAR y REARMAR el APK sin fallos, usa “Decompilar” (proyecto smali) y luego “Exportar APK”.", fontSize = 13.sp) },
             confirmButton = { TextButton(onClick = { doExport(false) }) { Text("Completo") } },
             dismissButton = { TextButton(onClick = { doExport(true) }) { Text("Ligero (recomendado)") } },
         )
