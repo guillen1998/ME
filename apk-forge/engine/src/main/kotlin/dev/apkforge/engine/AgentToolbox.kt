@@ -66,6 +66,7 @@ class AgentToolbox(
         - NO asumas que la app se cierra, falla o tiene una "regresión" a menos que el USUARIO lo diga EN ESTE mensaje, o lo confirmes con read_crash (log real). Si el proyecto tiene ediciones anteriores a medias, solo importan si CHOCAN con lo que el usuario pide ahora: menciónalas en UNA línea como mucho; nunca conviertas el plan en "arreglar el cierre" si el usuario no habló de un cierre. Enfócate SOLO en la orden actual.
         - TU FUENTE DE VERDAD es la ORDEN DEL USUARIO tal como la escribió. La app te añade pistas (archivos relacionados, un posible diagnóstico, el mapa del proyecto): son AYUDAS que pueden EQUIVOCARSE, no órdenes. Interprétalas tú: si una pista no encaja con lo que pidió el usuario, ignórala. Ante cualquier orden de modificar, TÚ analizas: mira list_changes (qué se editó antes), localiza los archivos con find_related/search_text/semantic_search y lee lo necesario ANTES de editar. No te quedes con la interpretación de la app; entiende lo que quiere el usuario con tus herramientas.
         - Al TERMINAR una tarea en la que editaste archivos, cierra tu último mensaje con una línea EXACTA: "✅ Cambios finalizados con éxito." para que el usuario sepa que ya puede exportar el APK.
+        - Para AGREGAR una función nueva (un navegador web o un reproductor), usa add_feature: crea la pantalla sin librerías y la deja lista. Por defecto dale su propio ícono (own_icon=true): así funciona sin tener que tocar el código ofuscado existente. Si el usuario quiere que se abra desde un botón de la app, primero añádela con add_feature y luego busca el botón/acción con find_related/search_text y engánchala.
         - Edita SOLO archivos del proyecto (smali/, resources/, AndroidManifest.xml, root/): son los que entran al APK al exportar. La carpeta android-studio/ es solo de lectura para el PC y no cambia el APK.
         - Para editar archivos grandes (como smali) usa replace_lines por NÚMERO DE LÍNEA (lo que te da read_file): es mucho más fiable que copiar el texto exacto. Si replace_in_file falla con "aparece 0 veces", NO lo repitas: cambia a replace_lines.
         - ${if (allowEdits) "Puedes editar archivos con write_file/replace_in_file (se guarda copia de seguridad)." else "Edición DESACTIVADA: si hace falta cambiar algo, explica el cambio exacto en vez de hacerlo."}
@@ -182,6 +183,9 @@ class AgentToolbox(
                 emptyMap(), emptyList()))
             add(tool("restore_file", "Restaura UN archivo a su copia de seguridad más reciente (lo deja como estaba antes del último cambio en ese archivo). Úsalo si editaste mal un archivo concreto y quieres recuperarlo sin tocar el resto.",
                 mapOf("path" to str("Ruta relativa del archivo a restaurar")), listOf("path")))
+            add(tool("add_feature", "AGREGA una FUNCIÓN/pantalla NUEVA a la app sin librerías (solo framework Android): un NAVEGADOR web (WebView) o un REPRODUCTOR (VideoView). Crea la Activity en smali (ya validada, ensambla), la registra en el AndroidManifest y, si own_icon=true, le da su PROPIO ícono/acceso en el launcher (lo más seguro: no toca el código existente). Úsalo cuando el usuario pida 'agregar un navegador', 'añadir un reproductor', 'meter una pantalla con una web'. Luego, si hace falta, puedes enlazarla desde un botón de la app con las otras herramientas.",
+                mapOf("type" to str("navegador | reproductor"), "url" to str("URL que abre (una web, o un stream/video). Opcional."),
+                    "own_icon" to bool("true (recomendado) = la función tiene su propio ícono en el launcher; false = solo la crea, tú la lanzas desde la app")), listOf("type")))
         }
     }
 
@@ -601,6 +605,14 @@ class AgentToolbox(
             ChangeLog.record(target, before, afterTxt, "IA", "restaurar")
             "↩ Restaurado $rel desde su copia más reciente."
         }
+        "add_feature" -> {
+            if (!allowEdits) throw EngineException("Edición desactivada")
+            val p = projectDir() ?: throw EngineException("No es un proyecto")
+            val feat = FeatureInjector.featureOf(a["type"] as? String ?: "")
+                ?: throw EngineException("Tipo no válido. Usa 'navegador' o 'reproductor'.")
+            val url = (a["url"] as? String)?.takeIf { it.isNotBlank() } ?: feat.defaultUrl
+            FeatureInjector.inject(p, feat, url, (a["own_icon"] as? Boolean) ?: true)
+        }
         else -> throw EngineException("Herramienta desconocida: $name")
     }
 
@@ -694,6 +706,7 @@ class AgentToolbox(
         "replace_lines" -> "${a["path"]} líneas ${a["start_line"]}-${a["end_line"]}"
         "insert_lines" -> "${a["path"]} tras línea ${a["after_line"]}"
         "list_to_grid" -> "${a["site"]} → ${a["columns"] ?: 2} columnas"
+        "add_feature" -> "${a["type"]}${(a["url"] as? String)?.let { " · $it" } ?: ""}"
         "replace_all" -> "“${a["find"]}” → “${a["replace"]}”"
         "search_text" -> "“${a["query"]}”" + ((a["extension"] as? String)?.takeIf { it.isNotEmpty() }?.let { " en .$it" } ?: "")
         "java_class", "class_xref" -> "${a["class_name"]}"

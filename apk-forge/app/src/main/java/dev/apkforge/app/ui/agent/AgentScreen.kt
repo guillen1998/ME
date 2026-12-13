@@ -648,6 +648,8 @@ private val quickTasks = listOf(
     "¿Cómo se conecta?" to "Averigua cómo se conecta la app a internet: servidores, URLs/endpoints, API keys o tokens, y qué clase hace cada petición. Usa scan_findings, search_text y class_xref, y haz un mapa claro.",
     "¿Qué URLs tiene?" to "Lista TODAS las URLs, dominios, IPs y endpoints que usa la app (incluye los de dentro de dex y .so). Usa scan_findings y search_text. Dime cuál es el servidor principal y qué clase la usa.",
     "Extraer algo" to "Extrae y muéstrame (descifrando si hace falta) lo siguiente del APK: ",
+    "➕ Agregar navegador web" to "Agrega una función de navegador web interno (WebView) con su propio ícono. Usa add_feature con type=navegador. URL: ",
+    "➕ Agregar reproductor" to "Agrega una función de reproductor de video (VideoView) con su propio ícono. Usa add_feature con type=reproductor. URL del video/stream: ",
     "Cambiar nombre de la app" to "Cambia el nombre visible de la app a \"\"",
     "Cambiar icono" to "Cambia el icono de la app por la imagen que adjunto (impórtala y úsala en todos los mipmap).",
     "Traducir al español" to "Traduce al español todos los textos visibles de la app que estén en otro idioma (strings.xml base).",
