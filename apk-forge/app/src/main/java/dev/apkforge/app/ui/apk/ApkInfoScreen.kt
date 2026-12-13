@@ -269,14 +269,18 @@ private fun DecompileDialog(onDismiss: () -> Unit, onStart: (Boolean, Boolean) -
     var dex by remember { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Decompilar") },
+        title = { Text("Decompilar para EDITAR y rearmar") },
         text = {
             Column {
-                CheckRow("Recursos y manifest a XML", "Edita strings, layouts, colores y el AndroidManifest", res) { res = it }
-                CheckRow("Código dex a smali", "Edita la lógica de la app", dex) { dex = it }
+                Text("✅ Este proyecto SÍ se puede EDITAR y volver a armar el APK que funciona (tú o la IA). Elige qué vas a tocar — desmarcar lo que no uses lo hace MUCHO más liviano:",
+                    fontSize = 12.sp, color = dev.apkforge.app.ui.Ok)
+                Spacer(Modifier.size(8.dp))
+                CheckRow("Recursos y manifest", "Nombre, icono, textos, colores, layouts, manifest. Ligero.", res) { res = it }
+                CheckRow("Código (dex → smali)", "La lógica de la app. Pesa más (todo el código a texto).", dex) { dex = it }
                 Spacer(Modifier.size(8.dp))
                 Text(
-                    "Desmarca lo que no vayas a tocar: decompila y compila más rápido, y es más seguro.",
+                    if (!dex) "👉 Solo recursos: MUY liviano. El compilador ni toca el código — ideal para cambiar nombre, icono, textos, colores o imágenes."
+                    else "Código marcado: podrás cambiar la lógica con la IA, pero el proyecto pesa más. Si solo cambias nombre/icono/textos, desmárcalo.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
