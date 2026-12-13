@@ -14,6 +14,7 @@ object FeatureInjector {
     enum class Feature(val className: String, val resName: String, val label: String, val defaultUrl: String, val needsInternet: Boolean) {
         BROWSER("BrowserActivity", "BrowserActivity.smali", "Navegador web (WebView)", "https://www.google.com", true),
         PLAYER("PlayerActivity", "PlayerActivity.smali", "Reproductor (VideoView)", "https://example.com/video.mp4", true),
+        TERMINAL("TerminalActivity", "TerminalActivity.smali", "Terminal (consola de comandos)", "", false),
     }
 
     fun featureOf(type: String): Feature? {
@@ -21,6 +22,7 @@ object FeatureInjector {
         return when {
             t.contains("naveg") || t.contains("web") || t.contains("browser") -> Feature.BROWSER
             t.contains("repro") || t.contains("video") || t.contains("player") || t.contains("reproduc") -> Feature.PLAYER
+            t.contains("termin") || t.contains("consola") || t.contains("shell") || t.contains("comando") -> Feature.TERMINAL
             else -> null
         }
     }

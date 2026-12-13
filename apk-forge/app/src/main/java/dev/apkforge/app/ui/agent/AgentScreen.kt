@@ -650,6 +650,7 @@ private val quickTasks = listOf(
     "Extraer algo" to "Extrae y muéstrame (descifrando si hace falta) lo siguiente del APK: ",
     "➕ Agregar navegador web" to "Agrega una función de navegador web interno (WebView) con su propio ícono. Usa add_feature con type=navegador. URL: ",
     "➕ Agregar reproductor" to "Agrega una función de reproductor de video (VideoView) con su propio ícono. Usa add_feature con type=reproductor. URL del video/stream: ",
+    "➕ Agregar terminal" to "Agrega una función de terminal/consola de comandos con su propio ícono. Usa add_feature con type=terminal.",
     "Cambiar nombre de la app" to "Cambia el nombre visible de la app a \"\"",
     "Cambiar icono" to "Cambia el icono de la app por la imagen que adjunto (impórtala y úsala en todos los mipmap).",
     "Traducir al español" to "Traduce al español todos los textos visibles de la app que estén en otro idioma (strings.xml base).",

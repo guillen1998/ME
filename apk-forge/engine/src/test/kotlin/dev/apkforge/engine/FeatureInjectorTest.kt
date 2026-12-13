@@ -23,6 +23,13 @@ class FeatureInjectorTest {
         println("PLAYER -> $r2")
         assertTrue(r2.startsWith("✔"), "reproductor no se inyectó: $r2")
 
+        // Terminal con su propio ícono
+        val r3 = FeatureInjector.inject(proj, FeatureInjector.Feature.TERMINAL, "", ownLauncher = true)
+        println("TERMINAL -> $r3")
+        assertTrue(r3.startsWith("✔"), "terminal no se inyectó: $r3")
+        val term = proj.walkTopDown().first { it.name == "TerminalActivity.smali" }
+        assertTrue(CodeAssistant.validateSmali(term.readText()) == null, "TerminalActivity no ensambla")
+
         // Las clases inyectadas deben existir y ENSAMBLAR
         val browser = proj.walkTopDown().first { it.name == "BrowserActivity.smali" }
         val player = proj.walkTopDown().first { it.name == "PlayerActivity.smali" }

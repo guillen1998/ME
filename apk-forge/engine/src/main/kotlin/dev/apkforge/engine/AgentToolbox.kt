@@ -183,8 +183,8 @@ class AgentToolbox(
                 emptyMap(), emptyList()))
             add(tool("restore_file", "Restaura UN archivo a su copia de seguridad más reciente (lo deja como estaba antes del último cambio en ese archivo). Úsalo si editaste mal un archivo concreto y quieres recuperarlo sin tocar el resto.",
                 mapOf("path" to str("Ruta relativa del archivo a restaurar")), listOf("path")))
-            add(tool("add_feature", "AGREGA una FUNCIÓN/pantalla NUEVA a la app sin librerías (solo framework Android): un NAVEGADOR web (WebView) o un REPRODUCTOR (VideoView). Crea la Activity en smali (ya validada, ensambla), la registra en el AndroidManifest y, si own_icon=true, le da su PROPIO ícono/acceso en el launcher (lo más seguro: no toca el código existente). Úsalo cuando el usuario pida 'agregar un navegador', 'añadir un reproductor', 'meter una pantalla con una web'. Luego, si hace falta, puedes enlazarla desde un botón de la app con las otras herramientas.",
-                mapOf("type" to str("navegador | reproductor"), "url" to str("URL que abre (una web, o un stream/video). Opcional."),
+            add(tool("add_feature", "AGREGA una FUNCIÓN/pantalla NUEVA a la app sin librerías (solo framework Android): un NAVEGADOR web (WebView), un REPRODUCTOR (VideoView) o un TERMINAL (consola de comandos). Crea la Activity en smali (ya validada, ensambla), la registra en el AndroidManifest y, si own_icon=true, le da su PROPIO ícono/acceso en el launcher (lo más seguro: no toca el código existente). Úsalo cuando el usuario pida 'agregar un navegador', 'añadir un reproductor', 'meter una terminal', 'una pantalla con una web'. Luego, si hace falta, puedes enlazarla desde un botón de la app con las otras herramientas.",
+                mapOf("type" to str("navegador | reproductor | terminal"), "url" to str("URL que abre (una web, o un stream/video). Opcional; el terminal no usa URL."),
                     "own_icon" to bool("true (recomendado) = la función tiene su propio ícono en el launcher; false = solo la crea, tú la lanzas desde la app")), listOf("type")))
         }
     }
