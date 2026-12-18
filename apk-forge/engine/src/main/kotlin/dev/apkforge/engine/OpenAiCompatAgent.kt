@@ -62,9 +62,12 @@ object BuiltinAi {
      * los modelos gratis disponibles. (Nivel gratis con tope diario; al agotarse, sigue el equipo de OVH.)
      */
     private val openRouterFree = listOf(
+        "z-ai/glm-5.3:free" to "GLM 5.3 · 1M · OpenRouter",                       // dic-2026, potente + herramientas
         "nvidia/nemotron-3-ultra-550b-a55b:free" to "Nemotron 550B · OpenRouter",
         "cohere/north-mini-code:free" to "North Mini · código · OpenRouter",
+        "recursive/flint-v1.1:free" to "Flint 1.1 · OpenRouter",                 // dic-2026
         "inclusionai/ling-3.2-flash:free" to "Ling 3.2 Flash · 1M · OpenRouter",
+        "scaledown/toolcall-fast:free" to "ToolCall Fast · herramientas · OpenRouter", // dic-2026, especialista en tool calling
         "openrouter/free" to "OpenRouter Auto · mejor gratis",
     )
 
@@ -115,11 +118,11 @@ class OpenAiCompatAgent(
     allowEdits: Boolean,
     java: () -> JavaDecompiler?,
     private val onEvent: (AgentEvent) -> Unit,
-    private val maxTurns: Int = 30,
+    private val maxTurns: Int = 60,
 ) : AiAgent {
     constructor(
         root: File, apk: File?, baseUrl: String, apiKey: String, model: String, preset: AgentPreset,
-        allowEdits: Boolean, java: () -> JavaDecompiler?, onEvent: (AgentEvent) -> Unit, maxTurns: Int = 30,
+        allowEdits: Boolean, java: () -> JavaDecompiler?, onEvent: (AgentEvent) -> Unit, maxTurns: Int = 60,
     ) : this(root, apk, listOf(AiEndpoint(baseUrl, apiKey, model, model)), preset, allowEdits, java, onEvent, maxTurns)
 
     /** Servicio que está funcionando ahora (se mantiene mientras responda bien). */
@@ -216,7 +219,7 @@ class OpenAiCompatAgent(
                 })
                 if (calls == null || calls.size() == 0) {
                     // Si el modelo se cortó por longitud, el agente le pide que siga solo (hasta 4 veces)
-                    if (choice.get("finish_reason")?.asString == "length" && continues < 4) {
+                    if (choice.get("finish_reason")?.asString == "length" && continues < 12) {
                         continues++
                         onEvent(AgentEvent.Text("… (continúa)"))
                         messages.add(JsonObject().apply { addProperty("role", "user"); addProperty("content", "Continúa exactamente desde donde te cortaste, sin repetir lo ya escrito.") })

@@ -19,6 +19,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -90,6 +96,26 @@ fun ApkInfoScreen(apk: File, onBack: () -> Unit, onOpenDir: (File) -> Unit, onOp
     val prefs = ApkForgeApp.prefs
     var showDecompile by remember { mutableStateOf(false) }
     var showStudioExport by remember { mutableStateOf(false) }
+    var showClone by remember { mutableStateOf(false) }
+    var diffResult by remember { mutableStateOf<String?>(null) }
+    var comparing by remember { mutableStateOf(false) }
+    val cmpScope = rememberCoroutineScope()
+    val comparePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        comparing = true; diffResult = "Comparando…"
+        cmpScope.launch {
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val tmp = File(ctx.cacheDir, "cmp_${System.currentTimeMillis()}.apk")
+                    ctx.contentResolver.openInputStream(uri)!!.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+                    val r = dev.apkforge.engine.ApkDiff.compare(apk, tmp); tmp.delete(); r
+                }.getOrElse { "No se pudo comparar: ${it.message}" }
+            }
+            diffResult = res; comparing = false
+        }
+    }
 
     val loaded by produceState<Loaded?>(null, apk) {
         value = withContext(Workers.dispatcher) {
@@ -160,6 +186,8 @@ fun ApkInfoScreen(apk: File, onBack: () -> Unit, onOpenDir: (File) -> Unit, onOp
                     }
                 }
                 ActionTile(Icons.Default.InstallMobile, "Instalar", m) { Installer.install(ctx, apk) }
+                ActionTile(Icons.Default.ContentCopy, "Clonar", m, tint = dev.apkforge.app.ui.Accent2) { showClone = true }
+                ActionTile(Icons.Default.CompareArrows, "Comparar", m, tint = dev.apkforge.app.ui.Accent2) { runCatching { comparePicker.launch(arrayOf("*/*")) } }
                 ActionTile(Icons.Default.Science, "Exportar a Android Studio (PC)", m, tint = Ok) { showStudioExport = true }
                 ActionTile(Icons.Default.TravelExplore, "Analizar", m) { onScan(apk) }
                 ActionTile(Icons.Default.AutoAwesome, "Agente IA", m, tint = AccentWarm) { onAgent(apk) }
@@ -259,6 +287,45 @@ fun ApkInfoScreen(apk: File, onBack: () -> Unit, onOpenDir: (File) -> Unit, onOp
             text = { Text("Crea un proyecto Android Studio LIMPIO e independiente (app/src/main, Gradle, assets, jniLibs), para LEER y recuperar tu app en el PC.\n\n• LIGERO: tu código + librerías como dependencias de Gradle (como un proyecto normal, pesa poco).\n• COMPLETO: también el código de las librerías (pesa mucho más).\n\nOjo: el Java decompilado sirve para LEER/editar, pero puede dar errores al recompilar (es así en todos los decompiladores). Para EDITAR y REARMAR el APK sin fallos, usa “Decompilar” (proyecto smali) y luego “Exportar APK”.", fontSize = 13.sp) },
             confirmButton = { TextButton(onClick = { doExport(false) }) { Text("Completo") } },
             dismissButton = { TextButton(onClick = { doExport(true) }) { Text("Ligero (recomendado)") } },
+        )
+    }
+
+    if (showClone) {
+        var pkg by remember { mutableStateOf((loaded?.info?.packageName ?: "com.app") + ".clon") }
+        AlertDialog(
+            onDismissRequest = { showClone = false },
+            title = { Text("Clonar APK") },
+            text = {
+                Column {
+                    Text("Crea una COPIA con otro paquete para instalarla junto a la original. Se firma sola.", fontSize = 13.sp)
+                    Spacer(Modifier.size(10.dp))
+                    OutlinedTextField(pkg, { pkg = it.trim() }, label = { Text("Paquete nuevo") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("Apps con FileProvider pueden necesitar ajustar su 'authority' a mano si el instalador se queja.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClone = false
+                    val out = File(Workspace.builds, Workspace.safeName(pkg) + "-clon.apk")
+                    TaskRunner.run("Clonando como $pkg", ResultKind.APK) { log ->
+                        dev.apkforge.engine.ApkClone.clone(apk, pkg, out, prefs.signingConfig(), log)
+                    }
+                }) { Text("Clonar") }
+            },
+            dismissButton = { TextButton(onClick = { showClone = false }) { Text("Cancelar") } },
+        )
+    }
+
+    diffResult?.let { res ->
+        AlertDialog(
+            onDismissRequest = { if (!comparing) diffResult = null },
+            title = { Text("Comparar APK") },
+            text = {
+                androidx.compose.foundation.layout.Box(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                    SelectionContainer { Text(res, fontSize = 12.sp, fontFamily = dev.apkforge.app.ui.Mono) }
+                }
+            },
+            confirmButton = { TextButton(enabled = !comparing, onClick = { diffResult = null }) { Text("Cerrar") } },
         )
     }
 }

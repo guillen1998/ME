@@ -157,12 +157,16 @@ fun TaskConsole(onOpenDir: (File) -> Unit, onOpenFile: (File) -> Unit, onOpenAge
 fun SectionCard(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(18.dp),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Spacer(Modifier.size(8.dp))
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(4.dp, 16.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)))
+                Spacer(Modifier.size(8.dp))
+                Text(title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
+            }
+            Spacer(Modifier.size(10.dp))
             content()
         }
     }
@@ -196,16 +200,20 @@ fun ActionTile(icon: ImageVector, label: String, modifier: Modifier = Modifier, 
     Surface(
         onClick = onClick,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(18.dp),
         modifier = modifier,
     ) {
         Column(
-            Modifier.padding(vertical = 14.dp, horizontal = 6.dp),
+            Modifier.padding(vertical = 16.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(icon, null, tint = tint)
-            Spacer(Modifier.size(6.dp))
-            Text(label, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(
+                Modifier.size(46.dp).background(tint.copy(alpha = 0.15f), androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp)) }
+            Spacer(Modifier.size(9.dp))
+            Text(label, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 15.sp)
         }
     }
 }
