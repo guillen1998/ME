@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -56,6 +57,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     var ksPass by remember { mutableStateOf(p.keystorePass) }
     var alias by remember { mutableStateOf(p.keyAlias) }
     var keyPass by remember { mutableStateOf(p.keyPass) }
+    var showCreateKs by remember { mutableStateOf(false) }
     var deobf by remember { mutableStateOf(p.deobfuscate) }
     var inconsistent by remember { mutableStateOf(p.showInconsistent) }
     var kotlinNames by remember { mutableStateOf(p.kotlinNames) }
@@ -90,6 +92,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                Spacer(Modifier.size(4.dp))
+                OutlinedButton(onClick = { showCreateKs = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Add, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.size(6.dp))
+                    Text("Crear keystore nuevo")
+                }
+                Text("Genera tu propia clave de firma (sin PC). Sirve para publicar y para Android Studio.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (signMode == "keystore") {
                     Spacer(Modifier.size(6.dp))
                     OutlinedTextField(ksPath, { ksPath = it; p.keystorePath = it }, label = { Text("Ruta del keystore") },
@@ -109,6 +118,17 @@ fun SettingsScreen(onBack: () -> Unit) {
                 )
                 Spacer(Modifier.size(8.dp))
                 SignatureFingerprint(p)
+            }
+
+            if (showCreateKs) {
+                CreateKeystoreDialog(onDismiss = { showCreateKs = false }) { file, al, storePass ->
+                    p.signMode = "keystore"; signMode = "keystore"
+                    p.keystorePath = file.absolutePath; ksPath = file.absolutePath
+                    p.keystorePass = storePass; ksPass = storePass
+                    p.keyAlias = al; alias = al
+                    p.keyPass = ""; keyPass = ""
+                    showCreateKs = false
+                }
             }
 
             SectionCard("Agente IA") {
@@ -535,4 +555,88 @@ private fun GeminiCard(p: dev.apkforge.app.core.Prefs) {
         }) { Text(if (busy) "Probando…" else "Probar Gemini", fontSize = 13.sp) }
         test?.let { Text(it, fontSize = 12.sp, color = if (it.startsWith("✖")) dev.apkforge.app.ui.Danger else dev.apkforge.app.ui.Ok, modifier = Modifier.padding(top = 4.dp)) }
     }
+}
+
+@Composable
+private fun CreateKeystoreDialog(onDismiss: () -> Unit, onCreated: (java.io.File, String, String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var cn by remember { mutableStateOf("") }
+    var org by remember { mutableStateOf("") }
+    var alias by remember { mutableStateOf("apkforge") }
+    var pass by remember { mutableStateOf("") }
+    var years by remember { mutableStateOf("30") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var done by remember { mutableStateOf<dev.apkforge.engine.KeystoreTools.CreatedKeystore?>(null) }
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (done == null) "Crear keystore" else "Keystore creado") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val d = done
+                if (d == null) {
+                    Text("Tu clave de firma propia. Guárdala: con ella publicas y actualizas tu app.",
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(cn, { cn = it }, label = { Text("Tu nombre o el de la app") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(org, { org = it }, label = { Text("Organización (opcional)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(alias, { alias = it }, label = { Text("Alias") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(pass, { pass = it }, label = { Text("Contraseña (mín. 6)") },
+                        singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(years, { years = it.filter { c -> c.isDigit() }.take(3) }, label = { Text("Validez (años)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    error?.let { Text(it, color = dev.apkforge.app.ui.Danger, fontSize = 12.sp) }
+                    if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.size(8.dp)); Text("Generando clave…", fontSize = 12.sp)
+                    }
+                } else {
+                    Text("✔ Guardado en:", fontSize = 12.sp, color = dev.apkforge.app.ui.Ok)
+                    Text(d.file.absolutePath, fontSize = 11.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                    Spacer(Modifier.size(4.dp))
+                    Text("Alias: ${d.alias}", fontSize = 12.sp)
+                    Text("Válido hasta: ${d.cert.validUntil}", fontSize = 12.sp)
+                    Text("SHA-256:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(d.cert.sha256, fontSize = 10.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                    Spacer(Modifier.size(4.dp))
+                    Text("Ya quedó seleccionado como tu firma. Haz una copia de seguridad del archivo.",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        },
+        confirmButton = {
+            val d = done
+            if (d == null) {
+                Button(enabled = !busy, onClick = {
+                    error = null
+                    val yrs = years.toIntOrNull() ?: 30
+                    busy = true
+                    scope.launch {
+                        val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            runCatching {
+                                val safe = alias.ifBlank { "apkforge" }.replace(Regex("[^A-Za-z0-9_.-]"), "_")
+                                val out = java.io.File(Workspace.root, "$safe.p12").let { f ->
+                                    var c = f; var i = 1
+                                    while (c.exists()) { c = java.io.File(Workspace.root, "$safe-$i.p12"); i++ }
+                                    c
+                                }
+                                dev.apkforge.engine.KeystoreTools.create(
+                                    out = out, alias = safe, storePass = pass, cn = cn.trim(),
+                                    org = org.trim().ifBlank { null }, years = yrs,
+                                )
+                            }
+                        }
+                        busy = false
+                        res.onSuccess { done = it }.onFailure { error = it.message ?: "No se pudo crear." }
+                    }
+                }) { Text("Crear") }
+            } else {
+                Button(onClick = { onCreated(d.file, d.alias, pass) }) { Text("Usar esta firma") }
+            }
+        },
+        dismissButton = { if (done == null) TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
